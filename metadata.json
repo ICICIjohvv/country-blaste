@@ -1,0 +1,6 @@
+{
+  "name": "Country Blast",
+  "description": "A space-themed flag block puzzle game for Android phones with 194 countries, facts, daily blast, daily quiz, passport, achievements, sound effects, announcer voice, and 4 languages.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}
