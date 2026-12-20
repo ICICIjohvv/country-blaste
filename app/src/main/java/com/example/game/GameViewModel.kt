@@ -19,7 +19,6 @@ import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 import kotlin.math.hypot
 import kotlin.math.min
-import kotlin.math.roundToInt
 import kotlin.random.Random
 
 class GameViewModel(application: Application) : AndroidViewModel(application) {
@@ -46,7 +45,7 @@ class GameViewModel(application: Application) : AndroidViewModel(application) {
         listOf("#.", "##", ".#"), listOf(".#", "##", "#.")
     )
 
-    private val passportMilestones = listOf(5, 15, 30, 51, 81, 120, 160, 194)
+    private val passportMilestones = listOf(5, 15, 30, 51, 81, 120, 160, 193)
 
     private var pieceIdCounter = 0
     private var missCount = 0
@@ -56,6 +55,7 @@ class GameViewModel(application: Application) : AndroidViewModel(application) {
     private var sessionGamesCount = 0
     private var lastInterstitialMs = 0L
     private var animIdCounter = 1L
+    private var fxGeneration = 0L
 
     init {
         val settings = storage.loadSettings()
@@ -84,6 +84,7 @@ class GameViewModel(application: Application) : AndroidViewModel(application) {
                 tray = saved?.tray ?: listOf(null, null, null),
                 score = saved?.score ?: 0,
                 combo = saved?.combo ?: 0,
+                comboGraceLeft = if ((saved?.combo ?: 0) > 0) (3 - missCount).coerceIn(1, 3) else 0,
                 level = 1 + ((saved?.score ?: 0) / 1500),
                 isDailyMode = saved?.isDaily ?: false,
                 isRevived = saved?.isRevived ?: false,
@@ -207,27 +208,13 @@ class GameViewModel(application: Application) : AndroidViewModel(application) {
         undoSnapshot = null
         missCount = 0
 
-        val board = MutableList(BOARD_SIZE) { MutableList<CellInfo?>(BOARD_SIZE) { null } }
-        if (daily) {
-            var placed = 0
-            while (placed < 12) {
-                val r = nextRandInt(BOARD_SIZE)
-                val c = nextRandInt(BOARD_SIZE)
-                if (board[r][c] == null) {
-                    board[r][c] = CellInfo(
-                        countryIndex = nextRandInt(CountryCatalog.countries.size),
-                        colOffset = 0,
-                        rowOffset = 0,
-                        blockCols = 1,
-                        blockRows = 1,
-                        pieceId = ++pieceIdCounter
-                    )
-                    placed++
-                }
-            }
-        }
+        val board = TrayDirector.createStarterBoard(
+            daily = daily,
+            nextInt = ::nextRandInt,
+            nextPieceId = { ++pieceIdCounter }
+        )
 
-        val initialTray = generateTray(board, score = 0)
+        val initialTray = generateTray(board, score = 0, combo = 0, isFirstTray = true)
         val newGames = _state.value.totalGames + 1
         storage.saveStats(newGames, _state.value.totalLines)
 
@@ -247,6 +234,7 @@ class GameViewModel(application: Application) : AndroidViewModel(application) {
                 tray = initialTray,
                 score = 0,
                 combo = 0,
+                comboGraceLeft = 0,
                 level = 1,
                 isDailyMode = daily,
                 isGameOver = false,
@@ -352,17 +340,35 @@ class GameViewModel(application: Application) : AndroidViewModel(application) {
     fun previewClearedCells(piece: Piece, row: Int, col: Int): Set<Int> {
         val board = _state.value.board
         if (!canPlace(piece, row, col, board)) return emptySet()
-        fun occupied(y: Int, x: Int): Boolean =
-            board[y][x] != null || piece.cells.any { (pr, pc) -> row + pr == y && col + pc == x }
+        var occMask = 0L
+        for (y in 0 until BOARD_SIZE) {
+            val rowList = board[y]
+            val base = y * BOARD_SIZE
+            for (x in 0 until BOARD_SIZE) {
+                if (rowList[x] != null) occMask = occMask or (1L shl (base + x))
+            }
+        }
+        for ((pr, pc) in piece.cells) {
+            occMask = occMask or (1L shl ((row + pr) * BOARD_SIZE + (col + pc)))
+        }
 
         val full = mutableSetOf<Int>()
+        val fullRowMask = 0xFFL
         for (y in 0 until BOARD_SIZE) {
-            if ((0 until BOARD_SIZE).all { x -> occupied(y, x) }) {
-                for (x in 0 until BOARD_SIZE) full.add(y * BOARD_SIZE + x)
+            if (((occMask ushr (y * BOARD_SIZE)) and fullRowMask) == fullRowMask) {
+                val base = y * BOARD_SIZE
+                for (x in 0 until BOARD_SIZE) full.add(base + x)
             }
         }
         for (x in 0 until BOARD_SIZE) {
-            if ((0 until BOARD_SIZE).all { y -> occupied(y, x) }) {
+            var colFull = true
+            for (y in 0 until BOARD_SIZE) {
+                if ((occMask and (1L shl (y * BOARD_SIZE + x))) == 0L) {
+                    colFull = false
+                    break
+                }
+            }
+            if (colFull) {
                 for (y in 0 until BOARD_SIZE) full.add(y * BOARD_SIZE + x)
             }
         }
@@ -452,11 +458,10 @@ class GameViewModel(application: Application) : AndroidViewModel(application) {
                 }
             }
 
-            val mult = 1f + 0.5f * newCombo
-            val linePts = (linesCleared * linesCleared * 10f * mult).roundToInt()
-            newScore += linePts
             newCombo++
             missCount = 0
+            val linePts = linesCleared * linesCleared * 10 * newCombo
+            newScore += linePts
 
             val isBoardEmpty = newBoard.all { rList -> rList.all { it == null } }
             val perfectBonus = if (isBoardEmpty) 200 else 0
@@ -464,7 +469,7 @@ class GameViewModel(application: Application) : AndroidViewModel(application) {
 
             val word = t("p${min(linesCleared, 4)}")
             val toastTitle = if (isBoardEmpty) upper(t("perfectBlast")) else upper(word)
-            val comboText = if (newCombo > 1) "  ${t("combo", newCombo)}" else ""
+            val comboText = "  ${t("combo", newCombo)}"
             showToast(toastTitle, "+${linePts + perfectBonus}$comboText")
 
             sound.clear(linesCleared, newCombo)
@@ -524,12 +529,14 @@ class GameViewModel(application: Application) : AndroidViewModel(application) {
             if (missCount >= 3) newCombo = 0
         }
 
+        val comboGraceLeft = if (newCombo > 0) (3 - missCount).coerceIn(1, 3) else 0
+
         val newTray = st.tray.toMutableList()
         newTray[trayIndex] = null
         val refilled = newTray.all { it == null }
         val finalTray = if (refilled) {
             sound.refill()
-            generateTray(newBoard, newScore)
+            generateTray(newBoard, newScore, newCombo)
         } else {
             newTray
         }
@@ -569,6 +576,7 @@ class GameViewModel(application: Application) : AndroidViewModel(application) {
                 bestScore = if (!st.isDailyMode) maxOf(it.bestScore, newScore) else it.bestScore,
                 dailyBestScore = if (st.isDailyMode) maxOf(it.dailyBestScore, newScore) else it.dailyBestScore,
                 combo = newCombo,
+                comboGraceLeft = comboGraceLeft,
                 level = newLevel,
                 canUndo = undoSnapshot != null,
                 lastFactCountry = factCountry,
@@ -590,9 +598,12 @@ class GameViewModel(application: Application) : AndroidViewModel(application) {
         checkAchievements()
 
         if (clearAnims.isNotEmpty() || particles.isNotEmpty() || newFlashes.isNotEmpty()) {
+            val myFxToken = ++fxGeneration
             viewModelScope.launch {
                 delay(950L)
-                _state.update { it.copy(clearAnims = emptyList(), particles = emptyList(), flashes = emptyList()) }
+                if (fxGeneration == myFxToken) {
+                    _state.update { it.copy(clearAnims = emptyList(), particles = emptyList(), flashes = emptyList()) }
+                }
             }
         }
 
@@ -602,6 +613,7 @@ class GameViewModel(application: Application) : AndroidViewModel(application) {
     }
 
     private fun triggerGameOverSequence() {
+        _state.update { it.copy(bombMode = false) }
         sound.gameOver()
         sound.say(t("pOver"), _state.value.settings.lang, heavy = true)
         sound.buzzPattern(longArrayOf(0, 60, 40, 120))
@@ -654,7 +666,7 @@ class GameViewModel(application: Application) : AndroidViewModel(application) {
             PowerUpType.SWAP -> {
                 val updatedPw = st.powerUps.add(PowerUpType.SWAP, -1)
                 storage.savePowerUps(updatedPw)
-                val newTray = generateTray(st.board, st.score)
+                val newTray = generateTray(st.board, st.score, st.combo)
                 val rem = newTray.filterNotNull()
                 val gameOverNow = rem.isNotEmpty() && rem.none { canFitAnywhere(it, st.board) }
                 sound.power()
@@ -663,6 +675,7 @@ class GameViewModel(application: Application) : AndroidViewModel(application) {
                     it.copy(
                         powerUps = updatedPw,
                         tray = newTray,
+                        bombMode = false,
                         trayAnimKey = System.nanoTime(),
                         isGameOver = gameOverNow,
                         canResume = !gameOverNow
@@ -689,8 +702,10 @@ class GameViewModel(application: Application) : AndroidViewModel(application) {
                         tray = snap.tray,
                         score = snap.score,
                         combo = snap.combo,
+                        comboGraceLeft = if (snap.combo > 0) (3 - missCount).coerceIn(1, 3) else 0,
                         level = 1 + (snap.score / 1500),
                         powerUps = updatedPw,
+                        bombMode = false,
                         canUndo = false,
                         isGameOver = false,
                         canResume = true
@@ -745,6 +760,12 @@ class GameViewModel(application: Application) : AndroidViewModel(application) {
             }
         }
 
+        if (clearedCount == 0) {
+            sound.bad()
+            showToast(upper(t("tapSpot")), t("tapSpotSub"))
+            return
+        }
+
         val updatedPw = st.powerUps.add(PowerUpType.BOMB, -1)
         storage.savePowerUps(updatedPw)
         val newScore = st.score + clearedCount * 2
@@ -773,9 +794,12 @@ class GameViewModel(application: Application) : AndroidViewModel(application) {
         }
         saveCurrentBoard()
         if (clearAnims.isNotEmpty()) {
+            val myFxToken = ++fxGeneration
             viewModelScope.launch {
                 delay(900L)
-                _state.update { it.copy(clearAnims = emptyList(), particles = emptyList()) }
+                if (fxGeneration == myFxToken) {
+                    _state.update { it.copy(clearAnims = emptyList(), particles = emptyList()) }
+                }
             }
         }
         if (gameOverNow) triggerGameOverSequence()
@@ -829,7 +853,7 @@ class GameViewModel(application: Application) : AndroidViewModel(application) {
                 val rem = st.tray.filterNotNull()
                 val newTray = if (rem.none { canFitAnywhere(it, boardImmutable) }) {
                     sound.refill()
-                    generateTray(boardImmutable, st.score)
+                    generateTray(boardImmutable, st.score, st.combo)
                 } else {
                     st.tray
                 }
@@ -849,9 +873,12 @@ class GameViewModel(application: Application) : AndroidViewModel(application) {
                     )
                 }
                 saveCurrentBoard()
+                val myFxToken = ++fxGeneration
                 viewModelScope.launch {
                     delay(900L)
-                    _state.update { it.copy(clearAnims = emptyList(), particles = emptyList()) }
+                    if (fxGeneration == myFxToken) {
+                        _state.update { it.copy(clearAnims = emptyList(), particles = emptyList()) }
+                    }
                 }
             }
         )
@@ -1093,46 +1120,21 @@ class GameViewModel(application: Application) : AndroidViewModel(application) {
 
     /* ---------- Tray & Piece Generation ---------- */
 
-    private fun generatePiece(score: Int): Piece {
-        val difficulty = min(1f, score / 6000f)
-        var chosen = shapes[nextRandInt(shapes.size)]
-        for (attempt in 0 until 8) {
-            val candidate = shapes[nextRandInt(shapes.size)]
-            val cellCount = candidate.sumOf { row -> row.count { it == '#' } }
-            val weight = when {
-                cellCount <= 2 -> 1f - 0.6f * difficulty
-                cellCount >= 5 -> 1f + 0.8f * difficulty
-                else -> 1f
-            }
-            chosen = candidate
-            if (nextRandFloat() * 1.8f < weight) break
-        }
-        val cells = buildList {
-            chosen.forEachIndexed { r, row ->
-                row.forEachIndexed { c, ch ->
-                    if (ch == '#') add(r to c)
-                }
-            }
-        }
-        return Piece(
-            id = ++pieceIdCounter,
-            countryIndex = nextRandInt(CountryCatalog.countries.size),
-            cells = cells,
-            cols = chosen[0].length,
-            rows = chosen.size
-        )
-    }
-
-    private fun generateTray(board: List<List<CellInfo?>>, score: Int): List<Piece?> {
-        var tray = listOf<Piece?>(null, null, null)
-        for (attempt in 0 until 60) {
-            val candidate = listOf(generatePiece(score), generatePiece(score), generatePiece(score))
-            val fitting = candidate.count { canFitAnywhere(it, board) }
-            tray = candidate
-            if (fitting >= 1 && (attempt > 40 || fitting >= 2)) break
-        }
-        return tray
-    }
+    private fun generateTray(
+        board: List<List<CellInfo?>>,
+        score: Int,
+        combo: Int = 0,
+        isFirstTray: Boolean = false
+    ): List<Piece?> = TrayDirector.generateSmartTray(
+        board = board,
+        shapes = shapes,
+        score = score,
+        combo = combo,
+        isFirstTray = isFirstTray,
+        nextFloat = ::nextRandFloat,
+        nextInt = ::nextRandInt,
+        nextPieceId = { ++pieceIdCounter }
+    )
 
     /* ---------- Streak & Achievements ---------- */
 

@@ -454,7 +454,7 @@ private fun FlagMarqueeRows(animationsEnabled: Boolean) {
             initialValue = 0f,
             targetValue = 1f,
             animationSpec = infiniteRepeatable(
-                // Calm 240s loop across 194 flags (~0.8 flags/sec) so they glide gently instead of spinning fast.
+                // Calm 240s loop across 193 flags (~0.8 flags/sec) so they glide gently instead of spinning fast.
                 animation = tween(durationMillis = 240_000, easing = LinearEasing),
                 repeatMode = RepeatMode.Restart
             ),

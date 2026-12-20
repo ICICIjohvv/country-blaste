@@ -93,7 +93,6 @@ object CountryTranslations {
 जॉर्जिया|त्बिलिसी|जॉर्जिया दुनिया के सबसे पुराने शराब बनाने वाले इलाक़ों में से एक है।
 ईरान|तेहरान|ईरान को पहले फ़ारस कहा जाता था।
 इराक़|बग़दाद|प्राचीन मेसोपोटामिया, पहली सभ्यताओं में से एक, आज के इराक़ में था।
-इज़राइल|यरूशलेम|मृत सागर, जो इज़राइल और जॉर्डन के बीच है, धरती का सबसे निचला भूभाग है।
 जॉर्डन|अम्मान|पत्थर में तराशा गुलाबी शहर पेट्रा जॉर्डन में है।
 कज़ाख़्स्तान|अस्ताना|कज़ाख़्स्तान दुनिया का सबसे बड़ा ज़मीन से घिरा देश है।
 किर्गिस्तान|बिश्केक|किर्गिस्तान का लगभग 90 प्रतिशत हिस्सा पहाड़ों से ढका है।
@@ -290,7 +289,6 @@ Camboya|Nom Pen|Angkor Wat, en Camboya, es el mayor monumento religioso del mund
 Georgia|Tiflis|Georgia es una de las regiones vinícolas más antiguas del mundo.
 Irán|Teherán|Irán se conocía antes como Persia.
 Irak|Bagdad|La antigua Mesopotamia, una de las primeras civilizaciones, estaba en el actual Irak.
-Israel|Jerusalén|El mar Muerto, compartido por Israel y Jordania, es el punto más bajo de tierra firme.
 Jordania|Amán|Petra, la ciudad rosada tallada en la roca, está en Jordania.
 Kazajistán|Astaná|Kazajistán es el mayor país sin salida al mar del mundo.
 Kirguistán|Biskek|Cerca del 90 % de Kirguistán son montañas.
@@ -487,7 +485,6 @@ Cambodge|Phnom Penh|Angkor Vat, au Cambodge, est le plus grand monument religieu
 Géorgie|Tbilissi|La Géorgie est l'une des plus anciennes régions viticoles du monde.
 Iran|Téhéran|L'Iran s'appelait autrefois la Perse.
 Irak|Bagdad|L'ancienne Mésopotamie, l'une des premières civilisations, se trouvait dans l'Irak actuel.
-Israël|Jérusalem|La mer Morte, partagée par Israël et la Jordanie, est le point le plus bas des terres émergées.
 Jordanie|Amman|Pétra, la cité rose taillée dans la roche, se trouve en Jordanie.
 Kazakhstan|Astana|Le Kazakhstan est le plus grand pays sans accès à la mer du monde.
 Kirghizistan|Bichkek|Environ 90 % du Kirghizistan est couvert de montagnes.

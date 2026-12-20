@@ -3,6 +3,7 @@ package com.example.ui.screens
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.FastOutSlowInEasing
+import androidx.compose.animation.core.LinearOutSlowInEasing
 import androidx.compose.animation.core.RepeatMode
 import androidx.compose.animation.core.animateFloat
 import androidx.compose.animation.core.animateIntAsState
@@ -28,11 +29,13 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
+import androidx.compose.foundation.layout.wrapContentHeight
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
@@ -108,12 +111,10 @@ import kotlin.math.floor
 import kotlin.math.roundToInt
 import kotlin.math.sin
 
-private data class ActiveDrag(
-    val trayIndex: Int,
+private data class BoardDragPreview(
     val piece: Piece,
-    val pointerRoot: Offset,
-    val targetRow: Int?,
-    val targetCol: Int?,
+    val targetRow: Int,
+    val targetCol: Int,
     val clearedCells: Set<Int>
 )
 
@@ -145,26 +146,27 @@ fun GameScreen(
     var hintBoardCenter by remember { mutableStateOf(Offset.Zero) }
     var hintSlot0Center by remember { mutableStateOf(Offset.Zero) }
 
-    val activeDragState = remember { mutableStateOf<ActiveDrag?>(null) }
+    // Decoupled drag state:
+    // - activeDragIdentityState changes only on pickup/drop (2 times per drag)
+    // - dragPointerRootState is read ONLY inside graphicsLayer (0 recompositions, 0 Canvas redraws at 120Hz!)
+    // - boardPreviewState updates ONLY when snapped grid cell changes
+    val activeDragIdentityState = remember { mutableStateOf<Pair<Int, Piece>?>(null) }
+    val dragPointerRootState = remember { mutableStateOf(Offset.Zero) }
+    val boardPreviewState = remember { mutableStateOf<BoardDragPreview?>(null) }
     val flyBackState = remember { mutableStateOf<FlyBackAnim?>(null) }
-    val dragLiftAnim = remember { Animatable(0f) }
+    val dragLiftAnim = remember { Animatable(1f) }
     val flyBackProgress = remember { Animatable(0f) }
 
     val draggingTrayIndex by remember {
-        derivedStateOf { activeDragState.value?.trayIndex ?: flyBackState.value?.trayIndex ?: -1 }
+        derivedStateOf { activeDragIdentityState.value?.first ?: flyBackState.value?.trayIndex ?: -1 }
     }
-    val activeDragIdentity by remember {
-        derivedStateOf {
-            val d = activeDragState.value
-            if (d == null) null else d.trayIndex to d.piece
-        }
-    }
+    val activeDragIdentity by activeDragIdentityState
 
     LaunchedEffect(activeDragIdentity, animEnabled) {
         if (activeDragIdentity != null) {
             if (animEnabled) {
-                dragLiftAnim.snapTo(0f)
-                dragLiftAnim.animateTo(1f, tween(95, easing = FastOutSlowInEasing))
+                dragLiftAnim.snapTo(0.45f)
+                dragLiftAnim.animateTo(1f, tween(55, easing = LinearOutSlowInEasing))
             } else {
                 dragLiftAnim.snapTo(1f)
             }
@@ -174,13 +176,25 @@ fun GameScreen(
     LaunchedEffect(flyBackState.value) {
         val fb = flyBackState.value ?: return@LaunchedEffect
         flyBackProgress.snapTo(0f)
-        flyBackProgress.animateTo(1f, tween(175, easing = FastOutSlowInEasing))
+        flyBackProgress.animateTo(1f, tween(140, easing = LinearOutSlowInEasing))
         if (flyBackState.value === fb) {
             flyBackState.value = null
         }
     }
 
     val bombHoverCellState = remember { mutableStateOf<Pair<Int, Int>?>(null) }
+
+    // Immediately cancel any active drag/flyback if a modal opens, bomb mode activates, or game ends.
+    LaunchedEffect(state.modal, state.isGameOver, state.bombMode) {
+        if (state.modal != com.example.game.ActiveModal.NONE || state.isGameOver || state.bombMode) {
+            activeDragIdentityState.value = null
+            boardPreviewState.value = null
+            flyBackState.value = null
+        }
+        if (!state.bombMode) {
+            bombHoverCellState.value = null
+        }
+    }
 
     // Board shake animation (GPU-only translation via graphicsLayer)
     val shakeOffset = remember { Animatable(0f) }
@@ -247,21 +261,30 @@ fun GameScreen(
                 val availH = maxHeight
                 val isCompactHeight = availH < 535.dp
 
-                val topBarH = if (isCompactHeight) 42.dp else 48.dp
-                val scoreBoxH = if (isCompactHeight) 44.dp else 54.dp
-                val scoreFont = if (isCompactHeight) 36.sp else 44.sp
-                val factH = when {
-                    lang == "hi" && isCompactHeight -> 54.dp
-                    lang == "hi" -> 62.dp
-                    isCompactHeight -> 44.dp
-                    else -> 48.dp
+                val topBarH = if (isCompactHeight) 40.dp else 46.dp
+                val scoreBoxH = if (isCompactHeight) 42.dp else 50.dp
+                val scoreFont = if (isCompactHeight) 34.sp else 42.sp
+                val factMinH = when {
+                    lang == "hi" && isCompactHeight -> 56.dp
+                    lang == "hi" -> 64.dp
+                    isCompactHeight -> 50.dp
+                    else -> 58.dp
                 }
-                val powerH = if (isCompactHeight) 52.dp else 58.dp
-                val chromeSum = topBarH + scoreBoxH + factH + powerH + (if (isCompactHeight) 28.dp else 36.dp)
-                val maxBoardByHeight = (availH - chromeSum) / 1.30f
-                val boardDp = minOf(availW, 440.dp, maxOf(196.dp, maxBoardByHeight))
+                val factReserveH = when {
+                    lang == "hi" && isCompactHeight -> 74.dp
+                    lang == "hi" -> 84.dp
+                    isCompactHeight -> 66.dp
+                    else -> 76.dp
+                }
+                val powerCircleDp = if (isCompactHeight) 40.dp else 44.dp
+                val powerReserveH = if (isCompactHeight) 68.dp else 74.dp
+                val trayNameReserveH = if (isCompactHeight) 22.dp else 24.dp
+                val gapsReserveH = if (isCompactHeight) 22.dp else 32.dp
+                val chromeSum = topBarH + scoreBoxH + factReserveH + powerReserveH + trayNameReserveH + gapsReserveH
+                val maxBoardByHeight = (availH - chromeSum) / 1.28f
+                val boardDp = minOf(availW, 440.dp, maxOf(190.dp, maxBoardByHeight))
                 val cellDp = boardDp / BOARD_SIZE
-                val trayHeightDp = cellDp * (if (isCompactHeight) 2.15f else 2.25f)
+                val trayHeightDp = cellDp * (if (isCompactHeight) 2.10f else 2.22f)
 
                 Column(
                     modifier = Modifier
@@ -327,18 +350,19 @@ fun GameScreen(
                     ScoreHeaderBox(
                         score = state.score,
                         combo = state.combo,
+                        comboGraceLeft = state.comboGraceLeft,
                         isDailyMode = state.isDailyMode,
                         lang = lang,
                         height = scoreBoxH,
                         scoreFontSize = scoreFont,
                         dailyLabel = vm.t("dailyMode"),
-                        comboLabel = if (state.combo > 1) vm.t("combo", state.combo) else ""
+                        comboLabel = if (state.combo >= 1) vm.t("combo", state.combo) else ""
                     )
 
-                    // Fact Strip
+                    // Fact Strip (auto-expands vertically so facts never cut off)
                     FactStripBanner(
                         boardDp = boardDp,
-                        height = factH,
+                        minHeight = factMinH,
                         countryIndex = state.lastFactCountry,
                         isFresh = state.lastFactFresh,
                         lang = lang,
@@ -402,7 +426,7 @@ fun GameScreen(
                         BoardDynamicOverlayCanvas(
                             palette = palette,
                             bombMode = state.bombMode,
-                            activeDragState = activeDragState,
+                            boardPreviewState = boardPreviewState,
                             bombHoverCellState = bombHoverCellState,
                             fxElapsedState = fxElapsedState,
                             flashes = state.flashes,
@@ -449,36 +473,41 @@ fun GameScreen(
                         }
                     }
 
-                    // Power-ups Row
+                    // Power-ups Row (wrapContentHeight so Bomb/Swap/Undo names are never clipped)
                     Row(
-                        modifier = Modifier.height(powerH),
-                        horizontalArrangement = Arrangement.spacedBy(24.dp),
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .wrapContentHeight(),
+                        horizontalArrangement = Arrangement.spacedBy(20.dp, Alignment.CenterHorizontally),
                         verticalAlignment = Alignment.CenterVertically
                     ) {
                         PowerUpButton(
                             painter = painterResource(R.drawable.ic_bomb),
-                            label = vm.t("bomb"),
+                            label = vm.upper(vm.t("bomb")),
                             count = state.powerUps.bomb,
                             isActive = state.bombMode,
                             onClick = { vm.onPowerUpClick(PowerUpType.BOMB) },
+                            circleSize = powerCircleDp,
                             lang = lang,
                             testTag = "powerup_bomb"
                         )
                         PowerUpButton(
                             icon = Icons.Filled.Shuffle,
-                            label = vm.t("swap"),
+                            label = vm.upper(vm.t("swap")),
                             count = state.powerUps.swap,
                             isActive = false,
                             onClick = { vm.onPowerUpClick(PowerUpType.SWAP) },
+                            circleSize = powerCircleDp,
                             lang = lang,
                             testTag = "powerup_swap"
                         )
                         PowerUpButton(
                             icon = Icons.Filled.Undo,
-                            label = vm.t("undo"),
+                            label = vm.upper(vm.t("undo")),
                             count = state.powerUps.undo,
                             isActive = false,
                             onClick = { vm.onPowerUpClick(PowerUpType.UNDO) },
+                            circleSize = powerCircleDp,
                             lang = lang,
                             testTag = "powerup_undo"
                         )
@@ -488,7 +517,8 @@ fun GameScreen(
                     Row(
                         modifier = Modifier
                             .width(boardDp)
-                            .height(trayHeightDp + 18.dp),
+                            .heightIn(min = trayHeightDp + 22.dp)
+                            .wrapContentHeight(),
                         horizontalArrangement = Arrangement.spacedBy(8.dp)
                     ) {
                         for (idx in 0 until 3) {
@@ -508,34 +538,45 @@ fun GameScreen(
                                             hintSlot0Center = b.center
                                         }
                                     }
-                                    .pointerInput(idx, piece?.id, state.bombMode, state.isGameOver) {
-                                        if (piece == null || state.bombMode || state.isGameOver) return@pointerInput
+                                    .pointerInput(idx, piece?.id, state.bombMode, state.isGameOver, state.modal) {
+                                        if (piece == null || state.bombMode || state.isGameOver || state.modal != com.example.game.ActiveModal.NONE) return@pointerInput
                                         awaitEachGesture {
                                             val down = awaitFirstDown(requireUnconsumed = false)
                                             down.consume()
                                             vm.dismissDragHint()
                                             vm.sound.pick()
-                                            vm.sound.buzz(8)
+                                            vm.sound.buzz(6)
+
+                                            val cellPx = boardSizePxRef[0] / BOARD_SIZE
+                                            val pW = piece.cols * cellPx
+                                            val pH = piece.rows * cellPx
+                                            // Consistent target lift right from touch-down so snapping feels rock-steady & light
+                                            val liftPx = pH / 2f + cellPx * 1.15f
+                                            val slotCenterOffset = Offset(size.width / 2f, size.height / 2f)
+                                            val topLeftBoard = boardTopLeftRootRef[0]
 
                                             var lastSnapKey = ""
-                                            var cachedCellKey = ""
-                                            var cachedCleared = emptySet<Int>()
+                                            var lastValidTarget: Pair<Int, Int>? = null
+                                            var lastLocalPos = down.position
+                                            var movedEnough = false
 
                                             fun resolveValidTarget(pieceArg: Piece, fracRow: Float, fracCol: Float): Pair<Int, Int>? {
                                                 val baseR = fracRow.roundToInt()
                                                 val baseC = fracCol.roundToInt()
                                                 if (vm.canPlace(pieceArg, baseR, baseC)) return baseR to baseC
-                                                // Magnetic snap assist: check nearest adjacent cell within 0.45 cells on phone touch
-                                                var bestDist = 0.46f
+                                                // Fast magnetic snap assist (squared distance — zero sqrt/hypot overhead)
+                                                var bestDistSq = 0.48f * 0.48f
                                                 var bestTarget: Pair<Int, Int>? = null
                                                 for (dr in -1..1) {
                                                     for (dc in -1..1) {
                                                         if (dr == 0 && dc == 0) continue
                                                         val r = baseR + dr
                                                         val c = baseC + dc
-                                                        val dist = kotlin.math.hypot((fracRow - r).toDouble(), (fracCol - c).toDouble()).toFloat()
-                                                        if (dist < bestDist && vm.canPlace(pieceArg, r, c)) {
-                                                            bestDist = dist
+                                                        val dy = fracRow - r
+                                                        val dx = fracCol - c
+                                                        val distSq = dy * dy + dx * dx
+                                                        if (distSq < bestDistSq && vm.canPlace(pieceArg, r, c)) {
+                                                            bestDistSq = distSq
                                                             bestTarget = r to c
                                                         }
                                                     }
@@ -543,64 +584,74 @@ fun GameScreen(
                                                 return bestTarget
                                             }
 
-                                            fun computeDrag(localOffset: Offset): ActiveDrag {
-                                                val rootPt = slotCentersRootRef[idx] + localOffset - Offset(size.width / 2f, size.height / 2f)
-                                                val cellPx = boardSizePxRef[0] / BOARD_SIZE
-                                                val pW = piece.cols * cellPx
-                                                val pH = piece.rows * cellPx
-                                                // Lift piece clearly above the user's thumb on mobile phones
-                                                val liftPx = (pH / 2f + cellPx * 1.25f) * dragLiftAnim.value
-                                                val ghostCenterX = rootPt.x
-                                                val ghostCenterY = rootPt.y - liftPx
-                                                val topLeftBoard = boardTopLeftRootRef[0]
-                                                val fracCol = (ghostCenterX - pW / 2f - topLeftBoard.x) / cellPx
-                                                val fracRow = (ghostCenterY - pH / 2f - topLeftBoard.y) / cellPx
+                                            fun updateDragPointer(localOffset: Offset) {
+                                                lastLocalPos = localOffset
+                                                val rootPt = slotCentersRootRef[idx] + localOffset - slotCenterOffset
+                                                dragPointerRootState.value = rootPt
+
+                                                val fracCol = (rootPt.x - pW / 2f - topLeftBoard.x) / cellPx
+                                                val fracRow = (rootPt.y - liftPx - pH / 2f - topLeftBoard.y) / cellPx
                                                 val validTarget = resolveValidTarget(piece, fracRow, fracCol)
                                                 val key = if (validTarget != null) "${validTarget.first},${validTarget.second}" else ""
                                                 if (key != lastSnapKey) {
                                                     lastSnapKey = key
+                                                    lastValidTarget = validTarget
                                                     if (validTarget != null) {
                                                         vm.sound.tick()
-                                                        vm.sound.buzz(4)
+                                                        boardPreviewState.value = BoardDragPreview(
+                                                            piece = piece,
+                                                            targetRow = validTarget.first,
+                                                            targetCol = validTarget.second,
+                                                            clearedCells = vm.previewClearedCells(piece, validTarget.first, validTarget.second)
+                                                        )
+                                                    } else {
+                                                        boardPreviewState.value = null
                                                     }
                                                 }
-                                                val cleared = if (validTarget != null) {
-                                                    if (cachedCellKey != key) {
-                                                        cachedCellKey = key
-                                                        cachedCleared = vm.previewClearedCells(piece, validTarget.first, validTarget.second)
-                                                    }
-                                                    cachedCleared
-                                                } else {
-                                                    emptySet()
-                                                }
-                                                return ActiveDrag(
-                                                    trayIndex = idx,
-                                                    piece = piece,
-                                                    pointerRoot = rootPt,
-                                                    targetRow = validTarget?.first,
-                                                    targetCol = validTarget?.second,
-                                                    clearedCells = cleared
-                                                )
                                             }
 
                                             flyBackState.value = null
-                                            activeDragState.value = computeDrag(down.position)
-                                            val completed = drag(down.id) { change ->
-                                                change.consume()
-                                                activeDragState.value = computeDrag(change.position)
+                                            updateDragPointer(down.position)
+                                            activeDragIdentityState.value = idx to piece
+
+                                            // Zero-slop pointer loop: piece responds on the very first pixel & frame!
+                                            var completed = false
+                                            while (true) {
+                                                val event = awaitPointerEvent()
+                                                val change = event.changes.firstOrNull { it.id == down.id }
+                                                if (change == null) {
+                                                    completed = false
+                                                    break
+                                                }
+                                                if (!change.pressed) {
+                                                    change.consume()
+                                                    updateDragPointer(change.position)
+                                                    completed = true
+                                                    break
+                                                }
+                                                if (change.position != lastLocalPos) {
+                                                    val dx = change.position.x - down.position.x
+                                                    val dy = change.position.y - down.position.y
+                                                    if (dx * dx + dy * dy > 144f) movedEnough = true
+                                                    change.consume()
+                                                    updateDragPointer(change.position)
+                                                }
                                             }
-                                            val curDrag = activeDragState.value
-                                            activeDragState.value = null
-                                            if (completed && curDrag?.targetRow != null && curDrag.targetCol != null) {
-                                                vm.placePiece(idx, curDrag.targetRow, curDrag.targetCol)
+
+                                            val dropTarget = lastValidTarget
+                                            val releaseRoot = dragPointerRootState.value
+                                            activeDragIdentityState.value = null
+                                            boardPreviewState.value = null
+
+                                            if (completed && dropTarget != null) {
+                                                vm.placePiece(idx, dropTarget.first, dropTarget.second)
                                             } else {
-                                                vm.sound.bad()
-                                                vm.sound.buzz(18)
-                                                if (curDrag != null && animEnabled) {
-                                                    val cellPx = boardSizePxRef[0] / BOARD_SIZE
-                                                    val pH = piece.rows * cellPx
-                                                    val liftPx = (pH / 2f + cellPx * 1.25f) * dragLiftAnim.value
-                                                    val fromCenter = Offset(curDrag.pointerRoot.x, curDrag.pointerRoot.y - liftPx)
+                                                if (movedEnough) {
+                                                    vm.sound.bad()
+                                                    vm.sound.buzz(14)
+                                                }
+                                                if (animEnabled) {
+                                                    val fromCenter = Offset(releaseRoot.x, releaseRoot.y - liftPx)
                                                     val trayCellPx = with(localDensity) { cellDp.toPx() * 0.78f }
                                                     val scaleRatio = (trayCellPx / cellPx).coerceIn(0.45f, 0.95f)
                                                     flyBackState.value = FlyBackAnim(
@@ -674,38 +725,18 @@ fun GameScreen(
             )
         }
 
-        // GPU-translated Floating Dragged Piece Overlay (zero recomposition per finger move!)
+        // GPU-translated Floating Dragged Piece Overlay (zero recomposition & zero Canvas redraw per finger move!)
         activeDragIdentity?.let { (_, piece) ->
             val cellPx = boardSizePxRef[0] / BOARD_SIZE
             val pW = piece.cols * cellPx
             val pH = piece.rows * cellPx
-            val maxLiftPx = pH / 2f + cellPx * 1.25f
-            Canvas(
-                modifier = Modifier
-                    .graphicsLayer {
-                        val d = activeDragState.value
-                        if (d != null) {
-                            val liftFrac = dragLiftAnim.value
-                            val curScale = 0.80f + 0.24f * liftFrac
-                            translationX = d.pointerRoot.x - pW / 2f
-                            translationY = d.pointerRoot.y - maxLiftPx * liftFrac - pH / 2f
-                            scaleX = curScale
-                            scaleY = curScale
-                        } else {
-                            alpha = 0f
-                        }
-                    }
-                    .size(
-                        width = with(localDensity) { pW.toDp() },
-                        height = with(localDensity) { pH.toDp() }
-                    )
-            ) {
-                for ((pr, pc) in piece.cells) {
-                    drawFlagCell(
-                        x = pc * cellPx,
-                        y = pr * cellPx,
-                        size = cellPx,
-                        cell = CellInfo(
+            val maxLiftPx = pH / 2f + cellPx * 1.15f
+            val dragCellInfos = remember(piece.id) {
+                piece.cells.map { (pr, pc) ->
+                    Triple(
+                        pr,
+                        pc,
+                        CellInfo(
                             countryIndex = piece.countryIndex,
                             colOffset = pc,
                             rowOffset = pr,
@@ -716,6 +747,31 @@ fun GameScreen(
                     )
                 }
             }
+            Canvas(
+                modifier = Modifier
+                    .graphicsLayer {
+                        val pt = dragPointerRootState.value
+                        val liftFrac = dragLiftAnim.value
+                        val curScale = 0.90f + 0.10f * liftFrac
+                        translationX = pt.x - pW / 2f
+                        translationY = pt.y - maxLiftPx * liftFrac - pH / 2f
+                        scaleX = curScale
+                        scaleY = curScale
+                    }
+                    .size(
+                        width = with(localDensity) { pW.toDp() },
+                        height = with(localDensity) { pH.toDp() }
+                    )
+            ) {
+                for ((pr, pc, cellInfo) in dragCellInfos) {
+                    drawFlagCell(
+                        x = pc * cellPx,
+                        y = pr * cellPx,
+                        size = cellPx,
+                        cell = cellInfo
+                    )
+                }
+            }
         }
 
         // Smooth fly-back piece overlay when dropped outside valid spot
@@ -723,30 +779,12 @@ fun GameScreen(
             val cellPx = boardSizePxRef[0] / BOARD_SIZE
             val pW = fb.piece.cols * cellPx
             val pH = fb.piece.rows * cellPx
-            Canvas(
-                modifier = Modifier
-                    .graphicsLayer {
-                        val t = flyBackProgress.value
-                        val cx = fb.fromCenterRoot.x + (fb.toCenterRoot.x - fb.fromCenterRoot.x) * t
-                        val cy = fb.fromCenterRoot.y + (fb.toCenterRoot.y - fb.fromCenterRoot.y) * t
-                        val sc = 1.04f + (fb.trayCellScale - 1.04f) * t
-                        translationX = cx - pW / 2f
-                        translationY = cy - pH / 2f
-                        scaleX = sc
-                        scaleY = sc
-                        alpha = 1f - 0.15f * t
-                    }
-                    .size(
-                        width = with(localDensity) { pW.toDp() },
-                        height = with(localDensity) { pH.toDp() }
-                    )
-            ) {
-                for ((pr, pc) in fb.piece.cells) {
-                    drawFlagCell(
-                        x = pc * cellPx,
-                        y = pr * cellPx,
-                        size = cellPx,
-                        cell = CellInfo(
+            val fbCellInfos = remember(fb.piece.id) {
+                fb.piece.cells.map { (pr, pc) ->
+                    Triple(
+                        pr,
+                        pc,
+                        CellInfo(
                             countryIndex = fb.piece.countryIndex,
                             colOffset = pc,
                             rowOffset = pr,
@@ -754,6 +792,33 @@ fun GameScreen(
                             blockRows = fb.piece.rows,
                             pieceId = fb.piece.id
                         )
+                    )
+                }
+            }
+            Canvas(
+                modifier = Modifier
+                    .graphicsLayer {
+                        val t = flyBackProgress.value
+                        val cx = fb.fromCenterRoot.x + (fb.toCenterRoot.x - fb.fromCenterRoot.x) * t
+                        val cy = fb.fromCenterRoot.y + (fb.toCenterRoot.y - fb.fromCenterRoot.y) * t
+                        val sc = 1.0f + (fb.trayCellScale - 1.0f) * t
+                        translationX = cx - pW / 2f
+                        translationY = cy - pH / 2f
+                        scaleX = sc
+                        scaleY = sc
+                        alpha = 1f - 0.12f * t
+                    }
+                    .size(
+                        width = with(localDensity) { pW.toDp() },
+                        height = with(localDensity) { pH.toDp() }
+                    )
+            ) {
+                for ((pr, pc, cellInfo) in fbCellInfos) {
+                    drawFlagCell(
+                        x = pc * cellPx,
+                        y = pr * cellPx,
+                        size = cellPx,
+                        cell = cellInfo
                     )
                 }
             }
@@ -809,6 +874,7 @@ fun GameScreen(
 private fun ScoreHeaderBox(
     score: Int,
     combo: Int,
+    comboGraceLeft: Int,
     isDailyMode: Boolean,
     lang: String,
     height: Dp,
@@ -832,28 +898,45 @@ private fun ScoreHeaderBox(
         lastPopScore = score
     }
 
-    Box(
+    val comboPop = remember { Animatable(1f) }
+    LaunchedEffect(combo) {
+        if (combo >= 1) {
+            comboPop.snapTo(1.26f)
+            comboPop.animateTo(1f, tween(220, easing = FastOutSlowInEasing))
+        }
+    }
+
+    val effectiveScoreFont = if (score >= 10000) scoreFontSize * 0.84f else scoreFontSize
+
+    Row(
         modifier = Modifier
             .fillMaxWidth()
             .height(height),
-        contentAlignment = Alignment.Center
+        verticalAlignment = Alignment.CenterVertically
     ) {
-        if (isDailyMode) {
-            Text(
-                text = dailyLabel,
-                color = palette.goldText,
-                fontFamily = bodyFontFor(lang),
-                fontWeight = FontWeight.Bold,
-                fontSize = 10.sp,
-                letterSpacing = 1.5.sp,
-                modifier = Modifier.align(Alignment.TopStart)
-            )
+        Box(
+            modifier = Modifier.weight(1f),
+            contentAlignment = Alignment.CenterStart
+        ) {
+            if (isDailyMode) {
+                Text(
+                    text = dailyLabel,
+                    color = palette.goldText,
+                    fontFamily = bodyFontFor(lang),
+                    fontWeight = FontWeight.Bold,
+                    fontSize = 10.sp,
+                    letterSpacing = 1.2.sp,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis
+                )
+            }
         }
         Text(
             text = animatedScore.toString(),
+            maxLines = 1,
             style = TextStyle(
                 fontFamily = BungeeFontFamily,
-                fontSize = scoreFontSize,
+                fontSize = effectiveScoreFont,
                 color = palette.ink,
                 shadow = Shadow(
                     color = palette.textShadow,
@@ -862,6 +945,7 @@ private fun ScoreHeaderBox(
                 )
             ),
             modifier = Modifier
+                .padding(horizontal = 6.dp)
                 .graphicsLayer {
                     val s = scorePop.value
                     scaleX = s
@@ -869,20 +953,56 @@ private fun ScoreHeaderBox(
                 }
                 .testTag("game_score_text")
         )
-        if (combo > 1) {
-            Box(
-                modifier = Modifier
-                    .align(Alignment.CenterEnd)
-                    .clip(RoundedCornerShape(999.dp))
-                    .background(Brush.verticalGradient(listOf(palette.gold, palette.gold2)))
-                    .padding(horizontal = 12.dp, vertical = 5.dp)
-            ) {
-                Text(
-                    text = comboLabel,
-                    color = Color(0xFF1A1200),
-                    fontFamily = displayFontFor(lang),
-                    fontSize = 12.sp
-                )
+        Box(
+            modifier = Modifier.weight(1f),
+            contentAlignment = Alignment.CenterEnd
+        ) {
+            if (combo >= 1) {
+                val isUrgent = comboGraceLeft == 1
+                val badgeBrush = if (isUrgent) {
+                    Brush.verticalGradient(listOf(Color(0xFFFFB454), Color(0xFFFF6D3B)))
+                } else {
+                    Brush.verticalGradient(listOf(palette.gold, palette.gold2))
+                }
+                Column(
+                    horizontalAlignment = Alignment.CenterHorizontally,
+                    modifier = Modifier
+                        .graphicsLayer {
+                            val s = comboPop.value
+                            scaleX = s
+                            scaleY = s
+                        }
+                        .clip(RoundedCornerShape(999.dp))
+                        .background(badgeBrush)
+                        .padding(horizontal = 10.dp, vertical = 4.dp)
+                        .testTag("game_combo_badge")
+                ) {
+                    Text(
+                        text = comboLabel,
+                        color = Color(0xFF1A1200),
+                        fontFamily = displayFontFor(lang),
+                        fontSize = 11.sp,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
+                    )
+                    Row(
+                        horizontalArrangement = Arrangement.spacedBy(3.dp),
+                        modifier = Modifier.padding(top = 1.dp)
+                    ) {
+                        repeat(3) { idx ->
+                            val lit = idx < comboGraceLeft
+                            Box(
+                                modifier = Modifier
+                                    .size(5.dp)
+                                    .clip(RoundedCornerShape(999.dp))
+                                    .background(
+                                        if (lit) Color(0xFF2B1A00)
+                                        else Color(0xFF2B1A00).copy(alpha = 0.24f)
+                                    )
+                            )
+                        }
+                    }
+                }
             }
         }
     }
@@ -891,7 +1011,7 @@ private fun ScoreHeaderBox(
 @Composable
 private fun FactStripBanner(
     boardDp: Dp,
-    height: Dp,
+    minHeight: Dp,
     countryIndex: Int,
     isFresh: Boolean,
     lang: String,
@@ -909,7 +1029,8 @@ private fun FactStripBanner(
     Row(
         modifier = Modifier
             .width(boardDp)
-            .height(height)
+            .heightIn(min = minHeight)
+            .wrapContentHeight()
             .graphicsLayer {
                 val s = factPop.value
                 scaleX = s
@@ -918,7 +1039,7 @@ private fun FactStripBanner(
             .clip(RoundedCornerShape(12.dp))
             .background(palette.glass)
             .border(1.dp, palette.line, RoundedCornerShape(12.dp))
-            .padding(horizontal = 10.dp, vertical = 5.dp),
+            .padding(horizontal = 10.dp, vertical = 7.dp),
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(10.dp)
     ) {
@@ -928,7 +1049,10 @@ private fun FactStripBanner(
                 modifier = Modifier.size(width = 36.dp, height = 24.dp),
                 cornerRadiusDp = 4f
             )
-            Column(modifier = Modifier.weight(1f)) {
+            Column(
+                modifier = Modifier.weight(1f),
+                verticalArrangement = Arrangement.spacedBy(2.dp)
+            ) {
                 Text(
                     text = (if (isFresh) "★ " else "") + countryTitle,
                     color = palette.goldText,
@@ -942,9 +1066,7 @@ private fun FactStripBanner(
                     color = palette.ink,
                     fontFamily = bodyFontFor(lang),
                     fontSize = 11.5.sp,
-                    lineHeight = 14.sp,
-                    maxLines = 2,
-                    overflow = TextOverflow.Ellipsis
+                    lineHeight = 15.sp
                 )
             }
         } else {
@@ -957,7 +1079,10 @@ private fun FactStripBanner(
             ) {
                 Text("?", color = palette.goldText, fontFamily = BungeeFontFamily, fontSize = 14.sp)
             }
-            Column(modifier = Modifier.weight(1f)) {
+            Column(
+                modifier = Modifier.weight(1f),
+                verticalArrangement = Arrangement.spacedBy(2.dp)
+            ) {
                 Text(
                     text = countryTitle,
                     color = palette.goldText,
@@ -970,9 +1095,7 @@ private fun FactStripBanner(
                     color = palette.ink,
                     fontFamily = bodyFontFor(lang),
                     fontSize = 11.5.sp,
-                    lineHeight = 14.sp,
-                    maxLines = 2,
-                    overflow = TextOverflow.Ellipsis
+                    lineHeight = 15.sp
                 )
             }
         }
@@ -1019,7 +1142,7 @@ private fun StaticBoardCanvas(
 private fun BoardDynamicOverlayCanvas(
     palette: CountryBlastPalette,
     bombMode: Boolean,
-    activeDragState: State<ActiveDrag?>,
+    boardPreviewState: State<BoardDragPreview?>,
     bombHoverCellState: State<Pair<Int, Int>?>,
     fxElapsedState: State<Float>,
     flashes: List<FlashAnim>,
@@ -1032,10 +1155,10 @@ private fun BoardDynamicOverlayCanvas(
         val cellPx = size.width / BOARD_SIZE
         val cellRadius = CornerRadius(6.dp.toPx())
 
-        // Hover ghost preview + precomputed clearing line highlight
-        val drag = activeDragState.value
-        if (drag != null && drag.targetRow != null && drag.targetCol != null) {
-            for (packed in drag.clearedCells) {
+        // Hover ghost preview + precomputed clearing line highlight (only redraws on grid cell change!)
+        val preview = boardPreviewState.value
+        if (preview != null) {
+            for (packed in preview.clearedCells) {
                 val r = packed / BOARD_SIZE
                 val c = packed % BOARD_SIZE
                 drawRoundRect(
@@ -1045,18 +1168,18 @@ private fun BoardDynamicOverlayCanvas(
                     cornerRadius = cellRadius
                 )
             }
-            for ((pr, pc) in drag.piece.cells) {
+            for ((pr, pc) in preview.piece.cells) {
                 drawFlagCell(
-                    x = (drag.targetCol + pc) * cellPx,
-                    y = (drag.targetRow + pr) * cellPx,
+                    x = (preview.targetCol + pc) * cellPx,
+                    y = (preview.targetRow + pr) * cellPx,
                     size = cellPx,
                     cell = CellInfo(
-                        countryIndex = drag.piece.countryIndex,
+                        countryIndex = preview.piece.countryIndex,
                         colOffset = pc,
                         rowOffset = pr,
-                        blockCols = drag.piece.cols,
-                        blockRows = drag.piece.rows,
-                        pieceId = drag.piece.id
+                        blockCols = preview.piece.cols,
+                        blockRows = preview.piece.rows,
+                        pieceId = preview.piece.id
                     ),
                     alpha = 0.55f
                 )
@@ -1163,6 +1286,7 @@ private fun PowerUpButton(
     count: Int,
     isActive: Boolean,
     onClick: () -> Unit,
+    circleSize: Dp = 44.dp,
     lang: String,
     testTag: String
 ) {
@@ -1171,8 +1295,10 @@ private fun PowerUpButton(
         modifier = Modifier
             .testTag(testTag)
             .minimumInteractiveComponentSize()
-            .width(64.dp)
-            .clickable(onClick = onClick),
+            .widthIn(min = 68.dp)
+            .clip(RoundedCornerShape(12.dp))
+            .clickable(onClick = onClick)
+            .padding(horizontal = 4.dp, vertical = 2.dp),
         horizontalAlignment = Alignment.CenterHorizontally,
         verticalArrangement = Arrangement.spacedBy(3.dp)
     ) {
@@ -1180,7 +1306,7 @@ private fun PowerUpButton(
             Box(
                 modifier = Modifier
                     .padding(top = 4.dp, end = 6.dp)
-                    .size(42.dp)
+                    .size(circleSize)
                     .shadow(3.dp, CircleShape)
                     .clip(CircleShape)
                     .background(
@@ -1221,17 +1347,20 @@ private fun PowerUpButton(
                     text = if (count > 0) count.toString() else "AD",
                     color = if (count > 0) Color(0xFF1A1200) else Color(0xFF03281A),
                     fontFamily = displayFontFor(lang),
-                    fontSize = 10.sp
+                    fontSize = 9.5.sp
                 )
             }
         }
         Text(
-            text = label.uppercase(),
-            color = palette.mute,
+            text = label,
+            color = palette.ink,
             fontFamily = bodyFontFor(lang),
             fontWeight = FontWeight.Bold,
-            fontSize = 10.sp,
-            maxLines = 1
+            fontSize = 11.sp,
+            lineHeight = 13.sp,
+            maxLines = 1,
+            softWrap = false,
+            textAlign = TextAlign.Center
         )
     }
 }

@@ -175,7 +175,6 @@ object CountryCatalog {
         f("Georgia", "GEO", "Tbilisi", "Georgia is one of the oldest wine-making regions in the world.", s("#FFFFFF"), listOf(r(0.44f, 0f, 0.12f, 1f, "#FF0000"), r(0f, 0.44f, 1f, 0.12f, "#FF0000"), r(0.175f, 0.208f, 0.09f, 0.024f, "#FF0000"), r(0.208f, 0.175f, 0.024f, 0.09f, "#FF0000"), r(0.735f, 0.208f, 0.09f, 0.024f, "#FF0000"), r(0.768f, 0.175f, 0.024f, 0.09f, "#FF0000"), r(0.175f, 0.768f, 0.09f, 0.024f, "#FF0000"), r(0.208f, 0.735f, 0.024f, 0.09f, "#FF0000"), r(0.735f, 0.768f, 0.09f, 0.024f, "#FF0000"), r(0.768f, 0.735f, 0.024f, 0.09f, "#FF0000")))
         f("Iran", "IRN", "Tehran", "Iran was once known as Persia.", h(listOf("#239F40", "#FFFFFF", "#DA0000")), listOf(o(0.5f, 0.5f, 0.06f, "#DA0000", 0.02f)))
         f("Iraq", "IRQ", "Baghdad", "Ancient Mesopotamia, one of the first civilisations, was in what is now Iraq.", h(listOf("#CE1126", "#FFFFFF", "#000000")), listOf(r(0.34f, 0.45f, 0.32f, 0.09f, "#007A3D")))
-        f("Israel", "ISR", "Jerusalem", "The Dead Sea, shared by Israel and Jordan, is the lowest point on land.", s("#FFFFFF"), listOf(r(0f, 0.1f, 1f, 0.12f, "#0038B8"), r(0f, 0.78f, 1f, 0.12f, "#0038B8"), p(listOf(0.5f, 0.3f, 0.66f, 0.58f, 0.34f, 0.58f), "#0038B8"), p(listOf(0.34f, 0.42f, 0.66f, 0.42f, 0.5f, 0.7f), "#0038B8")))
         f("Jordan", "JOR", "Amman", "Petra, the rose-red city carved into rock, is in Jordan.", h(listOf("#000000", "#FFFFFF", "#007A3D")), listOf(p(listOf(0f, 0f, 0.5f, 0.5f, 0f, 1f), "#CE1126"), stShape(0.17f, 0.5f, 0.06f, "#FFFFFF", 7)))
         f("Kazakhstan", "KAZ", "Astana", "Kazakhstan is the largest landlocked country in the world.", s("#00AFCA"), listOf(ci(0.5f, 0.42f, 0.17f, "#FEC50C"), r(0.2f, 0.8f, 0.6f, 0.05f, "#FEC50C")))
         f("Kyrgyzstan", "KGZ", "Bishkek", "About 90 percent of Kyrgyzstan is covered by mountains.", s("#E8112D"), listOf(ci(0.5f, 0.5f, 0.22f, "#FFEF00"), ci(0.5f, 0.5f, 0.12f, "#E8112D")))
@@ -285,7 +284,7 @@ object CountryCatalog {
     val continentOf: Map<String, Int> by lazy {
         val m = HashMap<String, Int>()
         val groups = mapOf(
-            0 to "IND JPN CHN KSA KOR THA PAK BAN VIE PHI UAE IDN KUW YEM MYA AFG BRN BTN BRU KHM IRN IRQ ISR JOR KAZ KGZ LAO LBN MYS MDV MNG NPL PRK OMN QAT SGP LKA SYR TJK TLS TKM UZB",
+            0 to "IND JPN CHN KSA KOR THA PAK BAN VIE PHI UAE IDN KUW YEM MYA AFG BRN BTN BRU KHM IRN IRQ JOR KAZ KGZ LAO LBN MYS MDV MNG NPL PRK OMN QAT SGP LKA SYR TJK TLS TKM UZB",
             1 to "FRA GER ITA UK ESP SWE NOR FIN DEN SUI NED BEL POL GRE POR IRL AUT UKR HUN CZE ISL ROU BUL LTU EST LAT LUX ALB AND BLR BIH HRV MLT MDA MCO MNE MKD SMR SRB SVK SVN LIE VAT",
             2 to "NGA EGY KEN ETH MAR NIG SLE MLI GUI SEN GHA CMR CIV CHA GAB MAD BFA MRI DZA AGO BEN BWA BDI CPV CAF COM COG COD DJI GNQ ERI SWZ GMB GNB LSO LBR LBY MWI MRT MOZ NAM RWA STP SYC SOM ZAF SSD SDN TZA TGO TUN UGA ZMB ZWE",
             3 to "CAN USA MEX CUB JAM CRC GUA ATG BHS BRB BLZ DMA DOM SLV GRD HTI HND NIC PAN KNA LCA VCT TTO",
@@ -368,7 +367,6 @@ object CountryCatalog {
             "Lari (GEL)" to "GEO",
             "Iranian rial (IRR)" to "IRN",
             "Iraqi dinar (IQD)" to "IRQ",
-            "Shekel (ILS)" to "ISR",
             "Jordanian dinar (JOD)" to "JOR",
             "Tenge (KZT)" to "KAZ",
             "Som (KGS)" to "KGZ",

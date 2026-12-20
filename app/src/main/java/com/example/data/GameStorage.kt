@@ -116,8 +116,12 @@ class GameStorage(context: Context) {
         val raw = prefs.getString("cb_pass", "[]") ?: "[]"
         return try {
             val arr = JSONArray(raw)
+            val maxIdx = CountryCatalog.countries.size
             buildSet {
-                for (i in 0 until arr.length()) add(arr.getInt(i))
+                for (i in 0 until arr.length()) {
+                    val v = arr.getInt(i)
+                    if (v in 0 until maxIdx) add(v)
+                }
             }
         } catch (_: Exception) {
             emptySet()
@@ -244,14 +248,16 @@ class GameStorage(context: Context) {
             val root = JSONObject(raw)
             val bArr = root.getJSONArray("board")
             if (bArr.length() != BOARD_SIZE) return null
+            val maxIdx = CountryCatalog.countries.size
             val board = List(BOARD_SIZE) { r ->
                 val rArr = bArr.getJSONArray(r)
                 List(BOARD_SIZE) { c ->
                     if (rArr.isNull(c)) null
                     else {
                         val obj = rArr.getJSONObject(c)
+                        val k = obj.getInt("k")
                         CellInfo(
-                            countryIndex = obj.getInt("k"),
+                            countryIndex = if (k in 0 until maxIdx) k else 0,
                             colOffset = obj.getInt("c0"),
                             rowOffset = obj.getInt("r0"),
                             blockCols = obj.getInt("bc"),
@@ -271,15 +277,17 @@ class GameStorage(context: Context) {
                         val pair = cArr.getJSONArray(j)
                         pair.getInt(0) to pair.getInt(1)
                     }
+                    val k = obj.getInt("k")
                     Piece(
                         id = obj.getInt("id"),
-                        countryIndex = obj.getInt("k"),
+                        countryIndex = if (k in 0 until maxIdx) k else 0,
                         cells = cells,
                         cols = obj.getInt("bc"),
                         rows = obj.getInt("br")
                     )
                 }
             }
+            val rawLastFact = root.optInt("lf", -1)
             SavedBoardData(
                 board = board,
                 tray = tray,
@@ -289,7 +297,7 @@ class GameStorage(context: Context) {
                 isDaily = root.optBoolean("daily", false),
                 isRevived = root.optBoolean("revived", false),
                 pid = root.optInt("pid", 0),
-                lastFact = root.optInt("lf", -1)
+                lastFact = if (rawLastFact in 0 until maxIdx) rawLastFact else -1
             )
         } catch (_: Exception) {
             null
